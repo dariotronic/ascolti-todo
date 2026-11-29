@@ -27,9 +27,11 @@ Per ogni album l'app tiene solo **copertina, titolo, artista e anno**. Dove asco
 
 #### Cerca
 
-Tocca **+** e scrivi titolo o artista. L'app cerca insieme nel catalogo di Apple (iTunes), su Deezer e su MusicBrainz, che ha anche le uscite più rare. Mette in cima gli album che corrispondono meglio a quello che hai scritto, e subito sotto le altre edizioni (*Live*, *Remastered*…). La **x** nella barra cancella la ricerca per farne un'altra.
+Tocca **+**, scrivi titolo o artista e premi **Invio** sulla tastiera (o la **lente** nella barra): la ricerca parte solo allora. L'app cerca insieme nel catalogo di Apple (iTunes), su Deezer e su MusicBrainz, che ha anche le uscite più rare. Mette in cima gli album che corrispondono meglio a quello che hai scritto, e subito sotto le altre edizioni (*Live*, *Remastered*…). La **x** nella barra cancella la ricerca per farne un'altra.
 
-Tocca **+** accanto a un album per aggiungerlo a *Da ascoltare* (con *Annulla*). Se l'album c'è già, anche trovato su un'altra fonte, la spunta lo segnala e l'app te lo dice invece di aggiungerlo di nuovo.
+Gli artisti giapponesi si trovano anche scritti in caratteri latini: cercando *kenshi yonezu* trovi gli album di **米津玄師**, con il nome originale. Funzionano anche le ricerche in cirillico, greco, coreano e negli altri alfabeti, e il cirillico e il greco si possono scrivere anche in caratteri latini (*kino* trova anche **Кино**). Un piccolo errore di battitura non fa perdere l'album giusto: *radiohed ok computr* trova *OK Computer*.
+
+Tocca **+** accanto a un album per aggiungerlo a *Da ascoltare* (con *Annulla*). Tocca di nuovo la spunta per toglierlo. Se l'album c'è già, anche trovato su un'altra fonte, la spunta lo segnala e l'app te lo dice invece di aggiungerlo di nuovo.
 
 <p align="center"><img src="docs/screenshots/04-ricerca.jpg" width="300" alt="Ricerca: album trovati su iTunes, Deezer e MusicBrainz"></p>
 
@@ -242,6 +244,7 @@ I dati stanno **sul telefono**. Se nel telefono è attivo il backup di Google, A
 - **Salva in Documenti**: crea il file `ascolti-backup-AAAA-MM-GG.json` nella cartella *Documenti/Ascolti* del telefono.
 - **Condividi…**: manda lo stesso file dove vuoi (Drive, mail, Telegram…).
 - **Ripristina da un file**: scegli un file di backup, anche su un altro telefono. Gli album già presenti non vengono duplicati.
+- **Esporta elenco (.txt)**: crea `ascolti-elenco-AAAA-MM-GG.txt` in *Documenti/Ascolti*, con una riga *Artista - Titolo* per ogni album. Non è un backup: serve per leggere o incollare la lista altrove.
 
 Se non fai un backup da più di un mese, l'app te lo ricorda in cima alla lista (*Più tardi* lo rimanda di una settimana).
 
@@ -287,7 +290,7 @@ Permessi Android: `INTERNET`, `REQUEST_INSTALL_PACKAGES` (aggiornamenti) e, solo
 
 In `Preferences`, cioè nelle SharedPreferences `CapacitorStorage.xml`:
 
-- `albums.v1`: la lista. Ogni album ha `id` (`fonte:id`, per esempio `itunes:1097862870`, `link:open.spotify.com/album/…`, `manual:<ora>`), `title`, `artist`, `year`, `cover`, eventualmente `coverAlt`, `type`, `note` e `fav`, più `addedAt` e `listenedAt` (millisecondi; `null` = da ascoltare). `coverFile` e `coverFileOf` indicano la copertina salvata (vedi sotto) e non finiscono nel backup su file. Per le statistiche: `trackCount`, `durationMs` e `genre`, cercati in background (`enrichAlbums`, una volta per album; `infoTried` = ultimo tentativo, un album non trovato si riprova dopo 30 giorni) oppure ricavati dall'elenco dei brani scritto o corretto in Modifica (`tracks: [{ title, ms }]`, che da quel momento è l'elenco mostrato ovunque e non si ricerca più; vuoto = nessun brano). Il ripristino dell'elenco ufficiale (icona accanto a *Brani* nel modulo) cancella `tracks` e rimette numero e durata trovati in automatico. `genreManual` indica un genere scritto a mano. Se cambi titolo o artista, i dati trovati in automatico si cancellano e si ricercano. I dati della versione di prova con numeri scritti a mano senza elenco (`infoManual`) vengono convertiti all'avvio: i numeri si ricercano, il genere resta.
+- `albums.v1`: la lista. Ogni album ha `id` (`fonte:id`, per esempio `itunes:1097862870`, `link:open.spotify.com/album/…`, `manual:<ora>`), `title`, `artist`, `year`, `cover`, eventualmente `coverAlt`, `type`, `note` e `fav`, più `addedAt` e `listenedAt` (millisecondi; `null` = da ascoltare). `coverFile` e `coverFileOf` indicano la copertina salvata (vedi sotto) e non finiscono nel backup su file. Per le statistiche: `trackCount`, `durationMs` e `genre`, cercati in background (`enrichAlbums`, una volta per album; `infoTried` = ultimo tentativo, un album non trovato si riprova dopo 30 giorni) oppure ricavati dall'elenco dei brani scritto o corretto in Modifica (`tracks: [{ title, ms }]`, che da quel momento è l'elenco mostrato ovunque e non si ricerca più; vuoto = nessun brano). Il ripristino dell'elenco ufficiale (icona accanto a *Brani* nel modulo) cancella `tracks` e rimette numero e durata trovati in automatico. `genreManual` indica un genere scritto a mano. `altTitle` e `altArtist` sono il nome in caratteri latini di un album giapponese (vedi [Ricerca](#ricerca)): contano per i doppioni e per il filtro. Se cambi titolo o artista, i dati trovati in automatico (e il nome latino) si cancellano e si ricercano. I dati della versione di prova con numeri scritti a mano senza elenco (`infoManual`) vengono convertiti all'avvio: i numeri si ricercano, il genere resta.
 - `settings.v1`: impostazioni (`theme`, `fontScale`, `view`, `cols`, `sortTodo`, `sortDone`, `musicApp`, date del backup). Le versioni fino alla 1.8 avevano un solo `sort`: all'avvio viene copiato nei due nuovi.
 - `searches.v1`: le ricerche recenti. `update.v1`: l'ultimo controllo degli aggiornamenti.
 
@@ -307,7 +310,17 @@ Le tre fonti (iTunes Search, Deezer, MusicBrainz) vengono interrogate in paralle
 - singoli ed EP dopo gli album;
 - album conosciuti da più fonti prima.
 
-MusicBrainz accetta una richiesta al secondo: se risponde 503, l'app riprova una volta.
+La ricerca parte solo con Invio o con la lente, non a ogni pausa mentre scrivi. Una ricerca nuova (o il campo svuotato) annulla con un `AbortController` le richieste di quella prima ancora in corso: il `fetch` di Capacitor manda le GET al fetch della WebView, che l'annullamento lo rispetta.
+
+MusicBrainz accetta una richiesta al secondo: tutte le sue richieste (ricerca, brani, statistiche) fanno la fila in `mbJson`, a 1,1 secondi l'una dall'altra; se risponde comunque 503, l'app riprova una volta al suo turno. A differenza di iTunes e Deezer, MusicBrainz non perdona i refusi: la sua ricerca usa la sintassi Lucene approssimata (`radiohed~`) sulle parole di almeno 5 lettere, con i caratteri speciali protetti (`mbQuery`). Come chiede la [documentazione delle API](https://musicbrainz.org/doc/MusicBrainz_API), ogni richiesta si presenta con nome, versione e un contatto: `Ascolti/<versione> ( https://github.com/dariotronic/ascolti-todo )`.
+
+La ricerca degli album di MusicBrainz non guarda i nomi alternativi degli artisti, quella degli artisti sì. Per questo MusicBrainz riceve due richieste: prima cerca l'artista, poi gli album. Fra gli artisti trovati, `pickArtist` prende il primo il cui nome, in una delle sue forme (nome, nome per l'ordinamento, alias), è tutto dentro le parole cercate, anche con un refuso: *mariya takeushi plastic love* → **竹内まりや**, con *plastic love* da cercare nel titolo. Poi si chiedono gli album di quell'artista (`arid`) con quelle parole nel titolo, più i suoi album in generale, così un titolo in un altro alfabeto (*gruppa krovi* per **Группа крови**) lo trova la classifica dell'app. Se l'artista corrisponde con il suo nome vero e non resta niente da cercare (*kid a*: è anche un titolo dei Radiohead), si usa la ricerca normale degli album. Il nome latino dell'artista diventa `altArtist` dei risultati.
+
+**Refusi.** Nella classifica una parola trovata vale come quella cercata se è uguale, ne è l'inizio (da 3 lettere) o differisce di una modifica (da 5 lettere; due da 8), contando anche due lettere scambiate (`editDistance`, `wordMatch`). Con un refuso vale un po' meno. Lo stesso vale per il filtro della lista. La classifica però riordina solo quello che le fonti restituiscono: se iTunes e Deezer non trovano niente con il refuso (*mariya takeushi*), l'album arriva solo da MusicBrainz, che però in certi periodi è sovraccarico e risponde «busy» anche a chi rispetta i suoi limiti.
+
+Le parole si confrontano in qualsiasi alfabeto (`tokens` in `lib.js`): accenti tolti, lettere come `ø`, `ß`, `ł` riportate a `o`, `ss`, `l`, lettere larghe e katakana stretta normalizzate, cirillico e greco traslitterati in caratteri latini come li scrivono di solito i cataloghi (`Группа крови` → `gruppa krovi`). La traslitterazione vale solo per il confronto: nomi e ricerche restano come sono scritti. Per l'altro verso (dal latino al cirillico) ci pensa MusicBrainz con i nomi alternativi degli artisti: *kino gruppa krovi* trova l'album dei **Кино**. Fino alla 2.0 contavano solo le lettere a–z: due album giapponesi o russi diversi risultavano lo stesso album.
+
+**Album giapponesi.** Insieme allo store italiano di iTunes si interroga quello giapponese, che trova gli artisti giapponesi anche scritti in caratteri latini e li restituisce con il nome originale. Quello store però trascrive in katakana anche gli artisti stranieri (`レディオヘッド / Kid A`), quindi un suo risultato si tiene solo se il titolo contiene caratteri giapponesi o l'artista kanji o hiragana (`isJapanese`). L'id di un album è lo stesso in tutti gli store: un album presente in tutti e due tiene il nome originale e quello latino come alternativa (`altTitle`, `altArtist`); uno presente solo in Giappone prende il nome latino dell'artista dallo stesso `artistId` (`addJapanese`). Il punteggio è il migliore tra i due nomi, e l'unione dei risultati usa entrambi: `米津玄師 / STRAY SHEEP` di iTunes e MusicBrainz e `Kenshi Yonezu / STRAY SHEEP` di Deezer diventano un solo risultato. I brani di un album che esiste solo nello store giapponese si leggono da lì.
 
 ## Lettura dei link
 
@@ -328,7 +341,7 @@ In background l'app scarica una alla volta le copertine degli album in lista (`C
 npm test
 ```
 
-Prova con `node --test` le funzioni di `www/lib.js`: lettura delle pagine di Spotify (album e brano), Apple Music, Deezer e Bandcamp, pulizia dei link, riconoscimento dei doppioni, classifica e unione dei risultati, confronto delle versioni, famiglie di generi e settimane di fila. Le pagine in `test/fixtures/` sono estratti veri, con i soli metadati. Quando un sito cambia il suo markup, riscarica la pagina, rifai l'estratto e guarda quale test si rompe. Il workflow di release lancia i test prima di compilare.
+Prova con `node --test` le funzioni di `www/lib.js`: lettura delle pagine di Spotify (album e brano), Apple Music, Deezer e Bandcamp, pulizia dei link, parole in tutti gli alfabeti e traslitterazione, refusi, ricerca di MusicBrainz e artisti con un altro nome, riconoscimento dei doppioni, album giapponesi, classifica e unione dei risultati, confronto delle versioni, famiglie di generi e settimane di fila. Le pagine in `test/fixtures/` sono estratti veri, con i soli metadati. Quando un sito cambia il suo markup, riscarica la pagina, rifai l'estratto e guarda quale test si rompe. Il workflow di release lancia i test prima di compilare.
 
 ## Aggiornamenti dentro l'app
 

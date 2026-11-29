@@ -159,12 +159,12 @@ function sortItems(items) {
   return items.sort(sorts[settings[sortKey()]] || sorts.added);
 }
 
-// Ogni parola scritta nel filtro deve comparire (anche solo l'inizio) in titolo, artista, anno o nota
+// Ogni parola scritta nel filtro deve comparire (anche solo l'inizio, o con un refuso) in titolo, artista, anno o nota
 function matchesFilter(a) {
   const words = tokens(filterText);
   if (!words.length) return true;
-  const hay = tokens(`${a.title} ${a.artist} ${a.year || ''} ${a.note || ''}`);
-  return words.every((w) => hay.some((t) => t.startsWith(w)));
+  const hay = tokens(`${a.title} ${a.artist} ${a.altTitle || ''} ${a.altArtist || ''} ${a.year || ''} ${a.note || ''}`);
+  return words.every((w) => hay.some((t) => t.startsWith(w) || wordMatch(t, w) > 0));
 }
 
 /* ---------- Lista principale ---------- */
@@ -694,7 +694,9 @@ function toast(text, undo) {
 }
 
 /* ---------- Motori di ricerca (senza chiavi) ---------- */
-const UA = 'Ascolti/1.0 (app personale)';
+// Come chiede MusicBrainz: nome, versione e un contatto (la pagina del progetto, non l'email di nessuno)
+const UA_CONTACT = 'https://github.com/dariotronic/ascolti-todo';
+const userAgent = () => `Ascolti/${appVersion || 'web'} ( ${UA_CONTACT} )`;
 const TIMEOUT = 10000;
 
 async function getJson(url, opts = {}, ms = TIMEOUT) {
@@ -703,37 +705,53 @@ async function getJson(url, opts = {}, ms = TIMEOUT) {
   return withTimeout(r.json(), ms);
 }
 
-// MusicBrainz accetta una richiesta al secondo: se dice "troppe richieste" (503) riprova una volta
-async function mbJson(url) {
-  const opts = { headers: { 'User-Agent': UA, Accept: 'application/json' } };
+// MusicBrainz accetta una richiesta al secondo: tutte le richieste (ricerca, brani, statistiche) fanno la fila,
+// a 1,1 secondi l'una dall'altra. Se risponde comunque "troppe richieste" (503) riprova una volta, al suo turno.
+let mbNext = 0;
+async function mbTurn(signal) {
+  const now = Date.now();
+  const at = Math.max(now, mbNext);
+  mbNext = at + 1100;
+  if (at > now) await new Promise((r) => setTimeout(r, at - now));
+  if (signal?.aborted) throw new DOMException('Ricerca superata', 'AbortError');
+}
+async function mbJson(url, signal) {
+  const opts = { headers: { 'User-Agent': userAgent(), Accept: 'application/json' }, signal };
+  await mbTurn(signal);
   try {
     return await getJson(url, opts);
   } catch (e) {
     if (!/HTTP 503/.test(e.message)) throw e;
-    await new Promise((r) => setTimeout(r, 1200));
+    await mbTurn(signal);
     return getJson(url, opts);
   }
 }
 
 // Fonti interrogate tutte insieme a ogni ricerca (ordine = priorità per copertina e risultati a pari merito)
 const ENGINES = [
-  // iTunes Search di Apple: titolo, artista, anno e copertina in una sola richiesta
-  async function itunes(q) {
-    const j = await getJson(`https://itunes.apple.com/search?entity=album&country=IT&limit=25&term=${encodeURIComponent(q)}`);
-    return (j.results || []).filter((r) => r.collectionId).map((r) => {
-      let title = r.collectionName || '';
-      let type = '';
-      const m = title.match(/\s+-\s+(Single|EP)$/i);
-      if (m) { type = m[1].toLowerCase() === 'ep' ? 'ep' : 'single'; title = title.slice(0, m.index); }
-      return {
-        source: 'itunes', sourceId: String(r.collectionId), title,
-        artist: r.artistName || '', year: (r.releaseDate || '').slice(0, 4),
-        cover: (r.artworkUrl100 || '').replace('100x100bb', '600x600bb'), type,
-      };
-    });
+  // iTunes Search di Apple: titolo, artista, anno e copertina in una sola richiesta. Insieme allo store italiano
+  // si chiede quello giapponese, che trova gli artisti giapponesi anche scritti in caratteri latini e li restituisce
+  // con il nome originale (vedi addJapanese in lib.js). Se il Giappone non risponde, bastano i risultati italiani.
+  async function itunes(q, signal) {
+    const store = async (country) => {
+      const j = await getJson(`https://itunes.apple.com/search?entity=album&country=${country}&limit=25&term=${encodeURIComponent(q)}`, { signal });
+      return (j.results || []).filter((r) => r.collectionId).map((r) => {
+        let title = r.collectionName || '';
+        let type = '';
+        const m = title.match(/\s+-\s+(Single|EP)$/i);
+        if (m) { type = m[1].toLowerCase() === 'ep' ? 'ep' : 'single'; title = title.slice(0, m.index); }
+        return {
+          source: 'itunes', sourceId: String(r.collectionId), artistId: r.artistId, title,
+          artist: r.artistName || '', year: (r.releaseDate || '').slice(0, 4),
+          cover: (r.artworkUrl100 || '').replace('100x100bb', '600x600bb'), type,
+        };
+      });
+    };
+    const [it, jp] = await Promise.all([store('IT'), store('JP').catch(() => [])]);
+    return addJapanese(it, jp);
   },
-  async function deezer(q) {
-    const j = await getJson(`https://api.deezer.com/search/album?limit=25&q=${encodeURIComponent(q)}`);
+  async function deezer(q, signal) {
+    const j = await getJson(`https://api.deezer.com/search/album?limit=25&q=${encodeURIComponent(q)}`, { signal });
     if (j.error) throw new Error(j.error.message);
     return (j.data || []).map((a) => ({
       source: 'deezer', sourceId: String(a.id), title: a.title,
@@ -742,15 +760,36 @@ const ENGINES = [
       type: a.record_type === 'album' ? '' : a.record_type,
     }));
   },
-  async function musicbrainz(q) {
-    const j = await mbJson(`https://musicbrainz.org/ws/2/release-group?fmt=json&limit=25&query=${encodeURIComponent(q)}`);
-    return (j['release-groups'] || []).map((g) => ({
-      source: 'musicbrainz', sourceId: g.id, title: g.title,
-      artist: (g['artist-credit'] || []).map((c) => (c.name || c.artist?.name || '') + (c.joinphrase || '')).join(''),
-      year: (g['first-release-date'] || '').slice(0, 4),
-      cover: `https://coverartarchive.org/release-group/${g.id}/front-250`,
-      type: ({ Single: 'single', EP: 'ep' })[g['primary-type']] || '',
-    }));
+  // Ricerca approssimata (mbQuery): MusicBrainz, a differenza di iTunes e Deezer, non perdona i refusi.
+  // Prima si cerca l'artista, che MusicBrainz trova anche con i nomi alternativi (pickArtist in lib.js):
+  // se c'è, si chiedono i suoi album (arid) con le parole rimaste nel titolo, più i suoi album in generale,
+  // così un titolo scritto in un altro alfabeto ("gruppa krovi" per "Группа крови") lo trova la nostra classifica.
+  // Altrimenti, la ricerca normale degli album. Due richieste, quindi i risultati di MusicBrainz arrivano un secondo dopo.
+  async function musicbrainz(q, signal) {
+    const ws = 'https://musicbrainz.org/ws/2';
+    let artist = null;
+    try {
+      const ja = await mbJson(`${ws}/artist?fmt=json&limit=5&query=${encodeURIComponent(mbQuery(q))}`, signal);
+      artist = pickArtist(ja.artists, q);
+    } catch (e) {
+      if (e.name === 'AbortError') throw e; // la ricerca degli artisti non riesce: si cercano solo gli album
+    }
+    const query = !artist ? mbQuery(q)
+      : `arid:"${artist.id}"` + (artist.rest ? ` AND (releasegroup:(${mbQuery(artist.rest)}) OR primarytype:album)` : '');
+    const j = await mbJson(`${ws}/release-group?fmt=json&limit=${artist ? 50 : 25}&query=${encodeURIComponent(query)}`, signal);
+    return (j['release-groups'] || []).map((g) => {
+      const credit = g['artist-credit'] || [];
+      const r = {
+        source: 'musicbrainz', sourceId: g.id, title: g.title,
+        artist: credit.map((c) => (c.name || c.artist?.name || '') + (c.joinphrase || '')).join(''),
+        year: (g['first-release-date'] || '').slice(0, 4),
+        cover: `https://coverartarchive.org/release-group/${g.id}/front-250`,
+        type: ({ Single: 'single', EP: 'ep' })[g['primary-type']] || '',
+      };
+      // Il nome latino solo se l'album è dell'artista da solo: "竹内まりや" → "Mariya Takeuchi"
+      if (artist?.alt && credit.length === 1 && credit[0].artist?.id === artist.id) r.altArtist = artist.alt;
+      return r;
+    });
   },
 ];
 
@@ -766,8 +805,10 @@ async function enrichDeezerYear(a) {
 async function albumInfo(r) {
   const id = encodeURIComponent(r.sourceId);
   if (r.source === 'itunes') {
-    const j = await getJson(`https://itunes.apple.com/lookup?id=${id}&entity=song&country=IT&limit=200`);
-    const items = j.results || [];
+    // Gli album che ci sono solo nello store giapponese non si trovano in quello italiano
+    const lookup = (country) => getJson(`https://itunes.apple.com/lookup?id=${id}&entity=song&country=${country}&limit=200`);
+    let items = (await lookup('IT')).results || [];
+    if (!items.length) items = (await lookup('JP')).results || [];
     const album = items.find((x) => x.wrapperType === 'collection') || {};
     const tracks = items.filter((x) => x.wrapperType === 'track')
       .sort((a, b) => (a.discNumber - b.discNumber) || (a.trackNumber - b.trackNumber))
@@ -790,7 +831,6 @@ async function albumInfo(r) {
     const byDate = (x, y) => (x.date || '9999').localeCompare(y.date || '9999');
     const pick = [...(official.length ? official : releases)].sort(byDate)[0];
     if (!pick) return null;
-    await new Promise((r) => setTimeout(r, 1000)); // una richiesta al secondo
     const rel = await mbJson(`https://musicbrainz.org/ws/2/release/${encodeURIComponent(pick.id)}?inc=recordings&fmt=json`);
     return { tracks: (rel.media || []).flatMap((m) => (m.tracks || []).map((t) => ({ title: t.title, ms: t.length }))) };
   }
@@ -800,27 +840,39 @@ async function albumInfo(r) {
 /* ---------- Schermata di ricerca ---------- */
 let results = [];
 let searchSeq = 0;
-let searchTimer;
 
 const keyOf = (r) => `${r.source}:${r.sourceId}`;
 
 function renderResults() {
   $('#results').innerHTML = results.map((r, i) => {
-    const added = !!findExisting(r, keyOf(r));
+    const existing = findExisting(r, keyOf(r));
+    const added = !!existing;
+    const label = !added ? 'Aggiungi' : existing.listenedAt ? 'Già tra gli ascoltati' : 'Togli da Da ascoltare';
     return `
     <li class="row" data-act="preview" data-i="${i}" data-title="${esc(r.title)}">
       ${coverHtml(r)}
       <div class="meta"><div class="title">${esc(r.title)}</div><div class="sub">${esc(subLine(r) + (r.source === 'link' ? ' · dal link' : ''))}</div></div>
-      <button class="add ${added ? 'on' : ''}" data-act="add" data-i="${i}" aria-label="${added ? 'Già in lista' : 'Aggiungi'}"><i>${added ? ICON.check : ICON.plus}</i></button>
+      <button class="add ${added ? 'on' : ''}" data-act="add" data-i="${i}" aria-label="${label}"><i>${added ? ICON.check : ICON.plus}</i></button>
     </li>`;
   }).join('');
+}
+
+// Una nuova ricerca (o il campo svuotato) annulla le richieste di quella prima che non hanno ancora risposto
+let searchAbort = null;
+function cancelSearch() {
+  searchSeq++;
+  searchAbort?.abort();
+  searchAbort = null;
 }
 
 // Interroga tutte le fonti insieme e aggiorna la lista man mano che rispondono
 async function runSearch() {
   const q = $('#q').value.trim();
   const status = $('#status');
-  const seq = ++searchSeq;
+  cancelSearch();
+  const seq = searchSeq;
+  const controller = new AbortController();
+  searchAbort = controller;
   if (q.length < 2) { results = []; renderResults(); status.textContent = ''; return; }
 
   status.innerHTML = '<span class="spinner"></span>Cerco…';
@@ -836,19 +888,29 @@ async function runSearch() {
       : failures === ENGINES.length ? 'Ricerca non riuscita. Controlla la connessione.' : 'Nessun risultato.';
   };
   await Promise.all(ENGINES.map(async (engine, i) => {
-    try { lists[i] = await engine(q); } catch { failures++; }
+    try { lists[i] = await engine(q, controller.signal); } catch { failures++; }
     pending--;
     update();
   }));
 }
 
-// Aggiunge un risultato a "Da ascoltare", con Annulla. Se l'album c'è già (anche da un'altra fonte) lo dice e basta.
+// Aggiunge un risultato a "Da ascoltare", con Annulla. Un secondo tocco sulla spunta lo toglie (sempre con Annulla).
+// Un album già tra gli ascoltati (anche da un'altra fonte) non si tocca: l'app lo dice e basta.
 function addResult(i) {
   const r = results[i];
   if (!r) return;
   const id = keyOf(r);
   const existing = findExisting(r, id);
-  if (existing) { toast(alreadyText(existing)); return; }
+  if (existing && existing.listenedAt) { toast(alreadyText(existing)); return; }
+  if (existing) {
+    const idx = albums.indexOf(existing);
+    albums.splice(idx, 1);
+    saveAlbums(); renderResults(); render();
+    toast(`Tolto: ${existing.title}`, () => {
+      albums.splice(Math.min(idx, albums.length), 0, existing); saveAlbums(); renderResults(); render();
+    });
+    return;
+  }
   const { engineIdx, pos, sources, ...data } = r; // campi solo per l'ordinamento
   const a = { id, ...data, addedAt: Date.now(), listenedAt: null };
   albums.push(a);
@@ -1050,6 +1112,7 @@ function submitForm(e) {
       if (!sameAlbum(a, data)) {
         if (!a.tracks) { delete a.trackCount; delete a.durationMs; delete a.infoTried; }
         if (!a.genreManual) delete a.genre;
+        delete a.altTitle; delete a.altArtist; // il nome latino era quello del vecchio titolo o artista
         infoCache.delete(a.id);
       }
       Object.assign(a, data);
@@ -1594,6 +1657,46 @@ async function saveBackup(how) {
   }
 }
 
+// Elenco in testo semplice: una riga "Artista - Titolo" per album, nell'ordine in cui sono stati aggiunti
+async function exportList() {
+  const status = $('#backup-status');
+  if (!albums.length) { status.textContent = 'La lista è vuota.'; return; }
+  const text = [...albums].sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0))
+    .map((a) => [a.artist, a.title].map((x) => (x || '').trim()).filter(Boolean).join(' - ')).join('\n') + '\n';
+  const name = `ascolti-elenco-${dateValue(Date.now())}.txt`;
+  const { Filesystem, Share } = Plugins;
+  try {
+    if (!Filesystem) {
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      const link = Object.assign(document.createElement('a'), { href: url, download: name });
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      status.textContent = 'Elenco scaricato.';
+      return;
+    }
+    try {
+      try { // fino ad Android 10 scrivere in Documenti richiede il permesso della memoria
+        const perm = await Filesystem.checkPermissions();
+        if (perm.publicStorage !== 'granted') await Filesystem.requestPermissions();
+      } catch {}
+      await Filesystem.writeFile({ path: `Ascolti/${name}`, data: text, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+      status.textContent = `Salvato in Documenti/Ascolti/${name}`;
+    } catch {
+      // Documenti non scrivibile: il file va dove scegli con Condividi
+      const { uri } = await Filesystem.writeFile({ path: `backup/${name}`, data: text, directory: 'CACHE', encoding: 'utf8', recursive: true });
+      try {
+        await Share.share({ title: 'Elenco di Ascolti', files: [uri], dialogTitle: 'Dove vuoi salvare l’elenco?' });
+        status.textContent = 'Elenco condiviso.';
+      } catch (e) {
+        if (/cancel/i.test(String(e?.message || e))) { status.textContent = ''; return; }
+        throw e;
+      }
+    }
+  } catch (e) {
+    status.textContent = `Non riesco a salvare l’elenco (${e?.message || e}).`;
+  }
+}
+
 // Accetta i backup di questa versione ({ albums: [...] }) e quelli vecchi (solo la lista).
 // Un album già presente (stesso id, o stesso titolo e artista) non viene duplicato.
 function restoreFromText(text) {
@@ -2134,7 +2237,7 @@ async function checkUpdate(force = false) {
   let latest = null;
   try {
     const j = await getJson(`https://api.github.com/repos/${REPO}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': UA },
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': userAgent() },
     });
     const apk = (j.assets || []).find((a) => a.name.endsWith('.apk'));
     // Impronta che GitHub calcola per ogni file allegato ("sha256:…"): il plugin la confronta col download
@@ -2484,12 +2587,13 @@ document.addEventListener('click', (e) => {
     case 'preview-add': closeLayer(); addResult(+el.dataset.i); break;
     case 'recent':
       $('#q').value = el.dataset.q; syncClear(); renderPasteButton(); linkResult = null;
-      clearTimeout(searchTimer); runSearch();
+      runSearch();
       break;
+    case 'run-search': submitSearch(); break;
     case 'recent-remove': forgetSearch(el.dataset.q); break;
     case 'recent-clear': forgetSearch(null); break;
     case 'clear-search': // "x": svuota testo e risultati, la tastiera resta aperta per una nuova ricerca
-      clearTimeout(searchTimer); searchSeq++;
+      cancelSearch();
       $('#q').value = ''; syncClear(); linkResult = null; renderPasteButton();
       results = []; renderResults(); $('#status').textContent = '';
       $('#q').focus();
@@ -2520,6 +2624,7 @@ document.addEventListener('click', (e) => {
       break;
     case 'backup-docs': saveBackup('documents'); break;
     case 'backup-share': saveBackup('share'); break;
+    case 'export-list': exportList(); break;
     case 'backup-later': // il promemoria torna tra una settimana
       settings.backupSnooze = Date.now() + 7 * DAY; saveSettings(); renderBackupBanner();
       break;
@@ -2576,13 +2681,20 @@ $('#cq').addEventListener('keydown', (e) => {
 $('#manual-form').elements.title.addEventListener('input', () => { if (!form.cover) renderFormCover(); });
 
 const syncClear = () => { $('#q-clear').hidden = !$('#q').value; };
+// La ricerca parte solo con Invio o con la lente: mentre scrivi restano i risultati della ricerca precedente.
+// Se svuoti il campo tornano le ricerche recenti.
 $('#q').addEventListener('input', () => {
   syncClear(); renderPasteButton();
   linkResult = null;
-  clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 450);
+  if (!$('#q').value.trim()) { cancelSearch(); results = []; renderResults(); $('#status').textContent = ''; }
 });
+function submitSearch() {
+  const q = $('#q').value.trim();
+  if (q.length < 2) { $('#q').focus(); return; }
+  runSearch(); rememberSearch(q); $('#q').blur();
+}
 $('#q').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { clearTimeout(searchTimer); runSearch(); rememberSearch(e.target.value); e.target.blur(); }
+  if (e.key === 'Enter') { e.preventDefault(); submitSearch(); }
 });
 
 $('#manual-form').addEventListener('submit', submitForm);

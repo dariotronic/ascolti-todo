@@ -251,6 +251,8 @@ body::after {
 }
 .clear-btn:active { background: var(--line); }
 .clear-btn svg { width: 18px; height: 18px; }
+.go-btn { color: var(--ink); }
+.go-btn svg { width: 20px; height: 20px; }
 .search-bar input::placeholder { color: var(--muted); font-style: italic; }
 .search-bar input::-webkit-search-cancel-button { display: none; }
 .status { margin: 14px var(--pad) 6px; font-size: calc(12.5px * var(--fs)); color: var(--muted); min-height: 1em; }
@@ -282,6 +284,7 @@ body::after {
 .ghost { font-size: calc(13px * var(--fs)); font-weight: 600; letter-spacing: .06em; padding: 10px 18px; border-radius: 999px; border: 1.5px solid var(--line); }
 .ghost:active { background: var(--line); }
 .row-btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.ghost.solo { align-self: flex-start; }
 /* "Ripristina da un file": un'etichetta che apre il selettore di file (dentro .form le label hanno un altro stile) */
 .form label.file-btn {
   display: inline-block; align-self: flex-start; cursor: pointer; margin-top: -8px;

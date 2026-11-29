@@ -91,6 +91,9 @@
         <button class="clear-btn" id="q-clear" data-act="clear-search" aria-label="Cancella la ricerca" hidden>
           <svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>
         </button>
+        <button class="clear-btn go-btn" data-act="run-search" aria-label="Cerca">
+          <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
+        </button>
       </div>
     </header>
     <div class="paste-row" id="paste-row">
@@ -235,6 +238,7 @@
       <label class="ghost file-btn">Ripristina da un file
         <input type="file" id="restore-file" accept="application/json,.json,text/plain" />
       </label>
+      <button class="ghost solo" data-act="export-list">Esporta elenco (.txt)</button>
       <p class="status" id="backup-status"></p>
 
       <h3>Aggiornamenti</h3>

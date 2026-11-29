@@ -3,15 +3,145 @@
    e le provano i test in test/ con `npm test`. In fondo, l'export per Node. */
 
 /* ---------- Testo ---------- */
-// Parole minuscole senza accenti né punteggiatura: "Björk – Début!" → ["bjork", "debut"]
+// Parole minuscole senza accenti né punteggiatura, in qualsiasi alfabeto: "Björk – Début!" → ["bjork", "debut"],
+// "Røyksopp" → ["royksopp"], "坂本龍一" → ["坂本龍一"]. Le lettere dell'Europa del nord e dell'est che non si
+// scompongono in lettera + accento si riportano a mano. NFKD rende normali anche le lettere larghe ("ＳＴＲＡＹ")
+// e la katakana stretta; NFC poi ricompone kana e hangul, così "ガ" resta "ガ".
+// Cirillico e greco diventano caratteri latini, come li scrivono di solito i cataloghi: "Кино – Группа крови" →
+// ["kino", "gruppa", "krovi"], così "Kino" e "Кино" sono la stessa parola (ricerca, doppioni, filtro).
+const FOLD = {
+  'ø': 'o', 'æ': 'ae', 'œ': 'oe', 'ß': 'ss', 'ł': 'l', 'đ': 'd', 'ð': 'd', 'þ': 'th', 'ı': 'i',
+  // cirillico (russo, ucraino, bielorusso, serbo, macedone); й, ё, ї perdono il segno con gli altri accenti
+  'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ж': 'zh', 'з': 'z', 'и': 'i', 'к': 'k', 'л': 'l',
+  'м': 'm', 'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u', 'ф': 'f', 'х': 'kh', 'ц': 'ts',
+  'ч': 'ch', 'ш': 'sh', 'щ': 'shch', 'ъ': '', 'ы': 'y', 'ь': '', 'э': 'e', 'ю': 'yu', 'я': 'ya', 'і': 'i', 'є': 'ye',
+  'ґ': 'g', 'ў': 'u', 'ђ': 'dj', 'ј': 'j', 'љ': 'lj', 'њ': 'nj', 'ћ': 'c', 'џ': 'dz', 'ѓ': 'g', 'ќ': 'k', 'ѕ': 'dz',
+  // greco
+  'α': 'a', 'β': 'v', 'γ': 'g', 'δ': 'd', 'ε': 'e', 'ζ': 'z', 'η': 'i', 'θ': 'th', 'ι': 'i', 'κ': 'k', 'λ': 'l',
+  'μ': 'm', 'ν': 'n', 'ξ': 'x', 'ο': 'o', 'π': 'p', 'ρ': 'r', 'σ': 's', 'ς': 's', 'τ': 't', 'υ': 'y', 'φ': 'f',
+  'χ': 'ch', 'ψ': 'ps', 'ω': 'o',
+};
 function tokens(s) {
-  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-    .split(/[^a-z0-9]+/).filter(Boolean);
+  return String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLowerCase()
+    .replace(/[øæœßłđðþı\u0370-\u03ff\u0400-\u04ff]/g, (c) => FOLD[c] ?? c)
+    .split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 }
 
-// Lo stesso album, scritto in qualsiasi modo: stesse parole nel titolo e nell'artista
-const sameAlbum = (a, b) => tokens(a.title).join(' ') === tokens(b.title).join(' ')
-  && tokens(a.artist).join(' ') === tokens(b.artist).join(' ');
+/* ---------- Refusi ---------- */
+// Quante modifiche (lettera tolta, aggiunta, cambiata o due lettere scambiate) separano due parole:
+// "radiohed" → "radiohead" = 1, "raidohead" → "radiohead" = 1. Si ferma appena supera max.
+function editDistance(a, b, max = Infinity) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev2 = null, prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      if (prev2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+      cur.push(v);
+      rowMin = Math.min(rowMin, v);
+    }
+    if (rowMin > max) return max + 1;
+    prev2 = prev; prev = cur;
+  }
+  return prev[b.length];
+}
+
+// Quanto una parola trovata corrisponde a una cercata: 1 uguale (o ne è l'inizio, da 3 lettere), 0.75 con un refuso
+// (da 5 lettere; due refusi da 8), 0 niente. Le parole corte devono essere giuste: "ok" non diventa "ox".
+function wordMatch(t, qt) {
+  if (t === qt || (qt.length >= 3 && t.startsWith(qt))) return 1;
+  const max = qt.length >= 8 ? 2 : qt.length >= 5 ? 1 : 0;
+  if (max && t.length >= 4 && editDistance(t, qt, max) <= max) return 0.75;
+  // refuso nell'inizio di una parola più lunga: "yamash" → "yamashita"
+  if (max && t.length > qt.length && editDistance(t.slice(0, qt.length), qt, max) <= max) return 0.75;
+  return 0;
+}
+
+// Testo per la ricerca di MusicBrainz (sintassi Lucene): caratteri speciali protetti, parole in minuscolo
+// (AND, OR e NOT sarebbero operatori) e ricerca approssimata ("~") sulle parole di almeno 5 lettere,
+// così trova anche con un refuso. Non per il giapponese, che non separa le parole con gli spazi.
+function mbQuery(q) {
+  return String(q || '').trim().split(/\s+/).filter(Boolean).map((w) => {
+    const word = w.toLowerCase().replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, '\\$&');
+    return /^[\p{L}\p{N}]{5,}$/u.test(w) && !JA_ANY.test(w) ? `${word}~` : word;
+  }).join(' ');
+}
+const words = (s) => tokens(s).join(' ');
+
+// Un album può avere anche il nome in caratteri latini (altTitle, altArtist): "米津玄師" è anche "Kenshi Yonezu"
+const nameVariants = (x) => [[x.title, x.artist], ...(x.altTitle || x.altArtist ? [[x.altTitle || x.title, x.altArtist || x.artist]] : [])];
+
+// Lo stesso album, scritto in qualsiasi modo: stesse parole nel titolo e nell'artista (in uno dei due nomi)
+const sameAlbum = (a, b) => nameVariants(a).some(([t1, a1]) => nameVariants(b).some(([t2, a2]) => {
+  const t = words(t1);
+  return t !== '' && t === words(t2) && words(a1) === words(a2);
+}));
+
+/* ---------- Artisti con un altro nome (MusicBrainz) ---------- */
+// La ricerca degli album di MusicBrainz non guarda i nomi alternativi degli artisti; quella degli artisti sì
+// (alias e nome per l'ordinamento). Tra gli artisti trovati con la ricerca si prende il primo il cui nome,
+// in una delle sue forme, è tutto dentro le parole cercate: "mariya takeushi plastic love" → 竹内まりや
+// (alias "Mariya Takeuchi", con il refuso), e restano da cercare nel titolo "plastic love".
+// Se l'artista corrisponde con il suo nome vero, serve solo se resta qualcosa da cercare nel titolo:
+// "kid a" da solo è un titolo dei Radiohead, non l'artista che si chiama Kid A.
+// Restituisce { id, alt, rest } (alt = il nome latino trovato, se diverso da quello vero), oppure null.
+const fromSortName = (s) => String(s || '').replace(/^(.+?),\s*(.+)$/, '$2 $1'); // "Takeuchi, Mariya" → "Mariya Takeuchi"
+function pickArtist(artists, q) {
+  const Q = tokens(q);
+  for (const a of (artists || []).slice(0, 5)) {
+    const aliases = a.aliases || [];
+    const names = [a.name, fromSortName(a['sort-name']), ...aliases.map((x) => x.name), ...aliases.map((x) => fromSortName(x['sort-name']))]
+      .filter(Boolean);
+    for (const [i, name] of names.entries()) {
+      const T = tokens(name).filter((t) => !STOPWORDS.has(t));
+      if (!T.length) continue;
+      const used = new Set();
+      const all = T.every((t) => {
+        const k = Q.findIndex((qt, j) => !used.has(j) && (qt === t || (qt.length >= 3 && wordMatch(t, qt) > 0)));
+        if (k < 0) return false;
+        used.add(k);
+        return true;
+      });
+      if (!all) continue;
+      const rest = Q.filter((t, j) => !used.has(j) && !STOPWORDS.has(t)).join(' '); // "kid a": la "a" non è un titolo
+      const viaAlias = i > 0 && words(name) !== words(a.name);
+      if (!viaAlias && !rest) return null;
+      return { id: a.id, alt: viaAlias && !JA_ANY.test(name) ? name : '', rest };
+    }
+  }
+  return null;
+}
+
+/* ---------- Album giapponesi ---------- */
+// Lo store giapponese di iTunes trova gli artisti giapponesi anche scritti in caratteri latini ("kenshi yonezu"),
+// e li restituisce con il nome originale ("米津玄師"). Però trascrive in katakana anche gli artisti stranieri
+// ("レディオヘッド / Kid A"): vale come album giapponese solo se il titolo contiene caratteri giapponesi
+// o l'artista contiene kanji o hiragana.
+const JA_ANY = /[\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f]/;
+const JA_KANJI_HIRA = /[\u3040-\u309f\u3400-\u4dbf\u4e00-\u9fff]/;
+const isJapanese = (r) => JA_ANY.test(r.title || '') || JA_KANJI_HIRA.test(r.artist || '');
+
+// Unisce ai risultati dello store italiano quelli giapponesi. L'id di un album è lo stesso in tutti gli store:
+// se l'album c'è in tutti e due, resta al suo posto con il nome originale e quello latino come alternativa;
+// altrimenti va in fondo, con il nome latino dell'artista se lo store italiano lo conosce (stesso artistId).
+function addJapanese(itList, jpList) {
+  const romanArtist = new Map(itList.filter((r) => r.artistId).map((r) => [r.artistId, r.artist]));
+  const out = itList.map((r) => ({ ...r }));
+  for (const j of jpList) {
+    if (!isJapanese(j)) continue;
+    const i = out.findIndex((r) => r.sourceId === j.sourceId);
+    if (i >= 0) out[i] = { ...j, altTitle: out[i].title, altArtist: out[i].artist };
+    else out.push({ ...j, altArtist: romanArtist.get(j.artistId) || '' });
+  }
+  return out.map(({ artistId, ...r }) => {
+    if (!r.altTitle || words(r.altTitle) === words(r.title)) delete r.altTitle;
+    if (!r.altArtist || words(r.altArtist) === words(r.artist)) delete r.altArtist;
+    return r;
+  });
+}
 
 /* ---------- Unione e ordinamento dei risultati di ricerca ---------- */
 // Parole che indicano un'edizione dello stesso album: pesano meno delle parole "estranee"
@@ -26,26 +156,33 @@ const baseTitle = (title) => tokens(title).filter((t) => !QUALIFIERS.has(t) && !
 // (le liste arrivano in ordine iTunes, Deezer, MusicBrainz) e l'anno più vecchio, cioè quello dell'uscita originale.
 // Per ogni album conta anche quante fonti lo conoscono (edizioni comprese): è un buon indizio di quello "giusto".
 function mergeResults(lists) {
-  const byKey = new Map();
+  const entries = [];
+  const byKey = new Map();  // titolo + artista → risultato
   const groups = new Map(); // titolo di base + artista → { fonti, copertina di riserva }
   lists.forEach((list, engineIdx) => list.forEach((r, pos) => {
-    const artist = tokens(r.artist).join(' ');
-    const groupKey = baseTitle(r.title) + '|' + artist;
-    const group = groups.get(groupKey) || { sources: new Set(), cover: '' };
+    // Ogni nome dell'album vale come chiave: "米津玄師 / STRAY SHEEP" (iTunes, anche "Kenshi Yonezu"),
+    // "Kenshi Yonezu / STRAY SHEEP" (Deezer) e "米津玄師 / STRAY SHEEP" (MusicBrainz) sono un solo risultato
+    const variants = nameVariants(r);
+    const groupKeys = variants.map(([t, a]) => baseTitle(t) + '|' + words(a));
+    const group = groupKeys.map((k) => groups.get(k)).find(Boolean) || { sources: new Set(), cover: '' };
     group.sources.add(engineIdx);
     if (!group.cover && r.cover && r.source !== 'musicbrainz') group.cover = r.cover;
-    groups.set(groupKey, group);
+    groupKeys.forEach((k) => groups.set(k, group));
 
-    const key = tokens(r.title).join(' ') + '|' + artist;
-    const prev = byKey.get(key);
-    if (!prev) { byKey.set(key, { ...r, engineIdx, pos, groupKey }); return; }
-    if (!prev.cover && r.cover) prev.cover = r.cover;
-    if (r.year && (!prev.year || r.year < prev.year)) prev.year = r.year;
-    prev.pos = Math.min(prev.pos, pos);
+    const keys = variants.map(([t, a]) => words(t) + '|' + words(a));
+    let prev = keys.map((k) => byKey.get(k)).find(Boolean);
+    if (!prev) {
+      prev = { ...r, engineIdx, pos, group };
+      entries.push(prev);
+    } else {
+      if (!prev.cover && r.cover) prev.cover = r.cover;
+      if (r.year && (!prev.year || r.year < prev.year)) prev.year = r.year;
+      prev.pos = Math.min(prev.pos, pos);
+    }
+    keys.forEach((k) => byKey.set(k, prev));
   }));
-  return [...byKey.values()].map((r) => {
-    const group = groups.get(r.groupKey);
-    const { groupKey, ...rest } = r;
+  return entries.map((r) => {
+    const { group, ...rest } = r;
     // Le copertine di MusicBrainz a volte mancano: di riserva quella di un'altra edizione dello stesso album
     const coverAlt = r.source === 'musicbrainz' && group.cover && group.cover !== r.cover ? group.cover : '';
     return { ...rest, sources: group.sources.size, ...(coverAlt ? { coverAlt } : {}) };
@@ -55,9 +192,10 @@ function mergeResults(lists) {
 // Quanto un risultato corrisponde a ciò che è stato cercato
 function relevance(r, Q) {
   const T = tokens(r.title), A = tokens(r.artist);
-  const matches = (t, qt) => t === qt || (qt.length >= 3 && t.startsWith(qt));
-  const inQuery = (t) => Q.some((qt) => matches(t, qt));
-  const covered = Q.filter((qt) => T.some((t) => matches(t, qt)) || A.some((t) => matches(t, qt))).length / Q.length;
+  const best = (qt, list) => list.reduce((m, t) => Math.max(m, wordMatch(t, qt)), 0);
+  const inQuery = (t) => Q.some((qt) => wordMatch(t, qt) > 0);
+  // Una parola con un refuso conta un po' meno di una scritta giusta
+  const covered = Q.reduce((sum, qt) => sum + Math.max(best(qt, T), best(qt, A)), 0) / Q.length;
   const extra = T.filter((t) => !inQuery(t) && !STOPWORDS.has(t));
   const extraQualifiers = extra.filter((t) => QUALIFIERS.has(t) || /^\d+$/.test(t)).length;
   const extraWords = extra.length - extraQualifiers;
@@ -75,10 +213,13 @@ function relevance(r, Q) {
   return score - r.pos * 0.01;                                // a parità, l'ordine delle fonti
 }
 
+// Il punteggio migliore tra il nome originale e quello latino
+const relevanceAny = (r, Q) => Math.max(...nameVariants(r).map(([title, artist]) => relevance({ ...r, title, artist }, Q)));
+
 function rankResults(lists, q) {
   const Q = [...new Set(tokens(q))];
   return mergeResults(lists)
-    .map((r) => ({ r, s: Q.length ? relevance(r, Q) : -r.pos }))
+    .map((r) => ({ r, s: Q.length ? relevanceAny(r, Q) : -r.pos }))
     .sort((a, b) => b.s - a.s || a.r.engineIdx - b.r.engineIdx)
     .map((x) => x.r)
     .slice(0, 60);
@@ -257,7 +398,7 @@ function withTimeout(promise, ms) {
 
 if (typeof module === 'object' && module.exports) {
   module.exports = {
-    tokens, sameAlbum, baseTitle, mergeResults, relevance, rankResults, decodeHtml, metaFrom, yearIn,
+    tokens, sameAlbum, baseTitle, isJapanese, addJapanese, editDistance, wordMatch, mbQuery, pickArtist, mergeResults, relevance, rankResults, decodeHtml, metaFrom, yearIn,
     canonicalLink, parseAlbumPage, queryFromUrl, cleanSharedUrl, firstUrl, cmpVer, withTimeout, normGenre, weekStreaks,
   };
 }

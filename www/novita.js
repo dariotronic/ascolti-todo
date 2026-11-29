@@ -3,6 +3,27 @@
 // Le usa l'app (pannello "Novità" al primo avvio dopo un aggiornamento) e release.sh, che le pubblica come
 // testo della release su GitHub: da lì le legge l'avviso "Nuova versione disponibile" delle versioni successive.
 const NOVITA = {
+  '2.1.0': `
+Una ricerca molto più brava, soprattutto con gli artisti stranieri, e l'elenco della tua lista da portare dove vuoi.
+
+## Ricerca
+- La ricerca parte quando premi **Invio** o la **lente** nella barra, non più mentre scrivi.
+- Gli **artisti giapponesi** si trovano anche scritti in caratteri latini: *kenshi yonezu* trova **米津玄師**, con il nome originale.
+- Funzionano le ricerche in **cirillico, greco, coreano** e negli altri alfabeti, e il cirillico si può scrivere anche in caratteri latini: *kino gruppa krovi* trova **Кино**.
+- Un **errore di battitura** non fa più perdere l'album giusto: *radiohed ok computr* trova *OK Computer*.
+- Gli artisti si trovano anche con i loro **nomi alternativi**: *mariya takeuchi* trova **竹内まりや**.
+- Hai aggiunto un album per sbaglio? Tocca di nuovo la **spunta** per toglierlo, con *Annulla*.
+
+## La lista
+- Il **filtro** trova gli album anche con un errore di battitura, e quelli giapponesi anche con il nome in caratteri latini.
+
+## Backup
+- **Esporta elenco (.txt)**: un file di testo con una riga *Artista - Titolo* per ogni album, da leggere o incollare dove vuoi.
+
+## Correzioni
+- Due album diversi con il titolo in giapponese, russo o un altro alfabeto non latino non vengono più scambiati per **lo stesso album**: il secondo ora si può aggiungere.
+- L'app chiede le informazioni a MusicBrainz con più calma, come chiede il servizio.
+`.trim(),
   '2.0.0': `
 Ascolti si rinnova: nuove funzioni in ogni schermata, statistiche, l'elenco dei brani e un modo nuovo di muoversi tra i pannelli.
 
