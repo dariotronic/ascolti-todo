@@ -578,11 +578,242 @@ function openDetail(id, random = false, opts = {}) {
       </button>
       <div id="detail-tracks" class="tracks-box" ${tracksOpen ? '' : 'hidden'}></div>
     </div>`;
+  // Con un'immagine la copertina si tocca per vederla a tutto schermo
+  const cover = $('#sheet .head .cover');
+  if (cover.querySelector('img')) {
+    Object.assign(cover.dataset, { act: 'lightbox', id: a.id });
+    cover.classList.add('zoomable');
+    cover.setAttribute('role', 'button');
+    cover.setAttribute('aria-label', 'Copertina a tutto schermo');
+  }
   openLayer('sheet', { still: !!opts.still });
   // L'altezza resta quella con cui si apre: aprendo i brani l'elenco si allunga dentro la scheda (che scorre)
   const sheet = $('#sheet');
   sheet.style.height = `${sheet.offsetHeight}px`;
   loadDetailTracks(a);
+}
+
+/* ---------- Copertina a tutto schermo ---------- */
+// Si apre subito con l'immagine già vista nella scheda; intanto, se il sito la offre più grande (iTunes, Deezer,
+// Cover Art Archive), la versione grande si scarica e prende il suo posto. Doppio tocco o due dita per
+// ingrandire, un dito per spostarsi; senza ingrandimento, trascinando su o giù (o toccando fuori) si chiude.
+const lb = { id: null, seq: 0, ratio: 1, w: 0, h: 0, s: 1, tx: 0, ty: 0 };
+const LB_MAX = 5, LB_DOUBLE = 2.5;
+
+function hiResCover(url) {
+  if (!/^https?:\/\//i.test(url || '')) return '';
+  if (/mzstatic\.com\//i.test(url)) return url.replace(/\/\d+x\d+bb\.(jpg|png|webp)/i, '/1400x1400bb.$1');
+  if (/dzcdn\.net\//i.test(url)) return url.replace(/\/\d+x\d+-/, '/1000x1000-');
+  if (/coverartarchive\.org\//i.test(url)) return url.replace(/\/front-\d+$/, '/front-1200');
+  return '';
+}
+
+function openLightbox(id, thumb) {
+  const a = albums.find((x) => x.id === id);
+  if (!a || !thumb) return;
+  const box = $('#lightbox'), img = $('#lb-img');
+  const first = thumb.currentSrc || thumb.src;
+  const seq = ++lb.seq;
+  lb.id = id;
+  lb.ratio = thumb.naturalWidth && thumb.naturalHeight ? thumb.naturalWidth / thumb.naturalHeight : 1;
+  img.classList.remove('anim');
+  img.src = first;
+  box.style.background = '';
+  $('#lightbox .lb-save').disabled = false;
+  openLayer('lightbox');
+  layoutLightbox();
+  const big = [...new Set([a.cover, a.coverAlt].map(hiResCover))].filter((u) => u && u !== first);
+  (async () => {
+    for (const u of big) {
+      const probe = new Image();
+      const ok = await new Promise((res) => { probe.onload = () => res(probe.naturalWidth > (img.naturalWidth || 0)); probe.onerror = () => res(false); probe.src = u; });
+      if (seq !== lb.seq || $('#lightbox').hidden) return;
+      if (ok) { img.src = u; return; }
+    }
+  })();
+}
+
+// Immagine intera al centro dello schermo, senza ingrandimento
+function layoutLightbox() {
+  const box = $('#lightbox'), img = $('#lb-img');
+  const W = box.clientWidth, H = box.clientHeight;
+  lb.w = Math.min(W, H * lb.ratio);
+  lb.h = lb.w / lb.ratio;
+  img.style.width = `${lb.w}px`;
+  img.style.height = `${lb.h}px`;
+  setLbView(1, (W - lb.w) / 2, (H - lb.h) / 2);
+}
+
+function setLbView(s, tx, ty) {
+  Object.assign(lb, { s, tx, ty });
+  $('#lb-img').style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+  $('#lightbox').classList.toggle('zoomed', s > 1.01);
+}
+
+// Un'immagine più piccola dello schermo resta al centro; una più grande non lascia bordi vuoti
+function clampLb(s, tx, ty) {
+  const box = $('#lightbox'), W = box.clientWidth, H = box.clientHeight;
+  const sw = lb.w * s, sh = lb.h * s;
+  return [
+    sw <= W ? (W - sw) / 2 : Math.min(0, Math.max(W - sw, tx)),
+    sh <= H ? (H - sh) / 2 : Math.min(0, Math.max(H - sh, ty)),
+  ];
+}
+
+// Ingrandimento s con il punto (x, y) dello schermo che resta fermo, con l'animazione
+function zoomLbTo(s, x, y) {
+  const cx = (x - lb.tx) / lb.s, cy = (y - lb.ty) / lb.s;
+  $('#lb-img').classList.add('anim');
+  setLbView(s, ...clampLb(s, x - cx * s, y - cy * s));
+}
+
+// Fine di un gesto: dentro i limiti di ingrandimento e di posizione
+function settleLb() {
+  const box = $('#lightbox');
+  const s = Math.min(LB_MAX, Math.max(1, lb.s));
+  zoomLbTo(s, box.clientWidth / 2, box.clientHeight / 2);
+}
+
+(() => {
+  const box = $('#lightbox'), img = $('#lb-img');
+  let g = null, lastTap = null, tapTimer = 0, lastTouch = 0;
+  const pts = (e) => [...e.touches].map((t) => ({ x: t.clientX, y: t.clientY }));
+  const mid = (p) => ({ x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 });
+  const dist = (p) => Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) || 1;
+  // fromPinch: il dito rimasto dopo due dita sposta soltanto (niente chiusura) e alla fine si rientra nei limiti
+  const pan = (p, t, fromPinch) => ({ type: 'pan', x: p.x, y: p.y, tx0: lb.tx, ty0: lb.ty, moved: fromPinch, fromPinch, lastY: p.y, lastT: t, v: 0 });
+
+  box.addEventListener('touchstart', (e) => {
+    lastTouch = Date.now();
+    if (e.target.closest('button')) { g = null; return; } // i pulsanti funzionano con il loro tocco
+    const p = pts(e);
+    img.classList.remove('anim');
+    g = p.length >= 2
+      ? { type: 'pinch', d0: dist(p), m0: mid(p), s0: lb.s, tx0: lb.tx, ty0: lb.ty }
+      : pan(p[0], e.timeStamp, false);
+  }, { passive: true });
+
+  box.addEventListener('touchmove', (e) => {
+    if (!g) return;
+    e.preventDefault();
+    const p = pts(e);
+    if (g.type === 'pinch' && p.length >= 2) {
+      const m = mid(p);
+      const s = Math.min(LB_MAX * 1.25, Math.max(0.6, g.s0 * dist(p) / g.d0));
+      const cx = (g.m0.x - g.tx0) / g.s0, cy = (g.m0.y - g.ty0) / g.s0;
+      setLbView(s, m.x - cx * s, m.y - cy * s);
+    } else if (g.type === 'pan') {
+      const dx = p[0].x - g.x, dy = p[0].y - g.y;
+      if (!g.moved && Math.hypot(dx, dy) < 10) return;
+      g.moved = true;
+      g.v = (p[0].y - g.lastY) / Math.max(1, e.timeStamp - g.lastT);
+      g.lastY = p[0].y; g.lastT = e.timeStamp;
+      if (g.fromPinch) setLbView(lb.s, g.tx0 + dx, g.ty0 + dy);
+      else if (lb.s > 1.01) setLbView(lb.s, ...clampLb(lb.s, g.tx0 + dx, g.ty0 + dy));
+      else {
+        // Senza ingrandimento: l'immagine segue il dito su o giù e lo sfondo si schiarisce
+        g.dismiss = dy;
+        setLbView(1, g.tx0, g.ty0 + dy);
+        box.style.background = `rgba(0,0,0,${Math.max(0.25, 1 - Math.abs(dy) / (box.clientHeight * 0.6))})`;
+      }
+    }
+  }, { passive: false });
+
+  const end = (e) => {
+    if (!g) return;
+    if (g.type === 'pinch') {
+      // Resta un dito: si continua spostando l'immagine
+      if (e.touches.length === 1) { g = pan(pts(e)[0], e.timeStamp, true); return; }
+      if (!e.touches.length) { g = null; settleLb(); }
+      return;
+    }
+    if (e.touches.length) return;
+    const was = g;
+    g = null;
+    if (was.dismiss !== undefined) {
+      if (Math.abs(was.dismiss) > box.clientHeight * 0.15 || Math.abs(was.v) > 0.6) { goBack(); return; }
+      box.style.background = '';
+      settleLb();
+      return;
+    }
+    if (was.fromPinch) { settleLb(); return; }
+    if (was.moved || e.type === 'touchcancel') return;
+    // Tocco: doppio tocco ingrandisce (o torna intera), un tocco fuori dall'immagine chiude
+    const t = e.changedTouches[0];
+    if (lastTap && e.timeStamp - lastTap.t < 320 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 40) {
+      clearTimeout(tapTimer);
+      lastTap = null;
+      if (lb.s > 1.01) settleLbTo1(); else zoomLbTo(LB_DOUBLE, t.clientX, t.clientY);
+      return;
+    }
+    lastTap = { t: e.timeStamp, x: t.clientX, y: t.clientY };
+    const outside = e.target !== img;
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(() => {
+      lastTap = null;
+      if (outside && lb.s <= 1.01 && stack[stack.length - 1] === 'lightbox') goBack();
+    }, 320);
+  };
+  const settleLbTo1 = () => zoomLbTo(1, lb.tx, lb.ty);
+  box.addEventListener('touchend', end);
+  box.addEventListener('touchcancel', end);
+  // Con il mouse (nel browser): doppio clic
+  box.addEventListener('dblclick', (e) => {
+    if (Date.now() - lastTouch < 1000 || e.target.closest('button')) return;
+    if (lb.s > 1.01) settleLbTo1(); else zoomLbTo(LB_DOUBLE, e.clientX, e.clientY);
+  });
+  window.addEventListener('resize', () => { if (!box.hidden) layoutLightbox(); });
+})();
+
+// Salva la copertina mostrata (la più grande che si è caricata) in Immagini/Ascolti
+async function saveLightboxCover() {
+  const a = albums.find((x) => x.id === lb.id);
+  const img = $('#lb-img');
+  const src = img.currentSrc || img.src;
+  if (!a || !src) return;
+  const btn = $('#lightbox .lb-save');
+  btn.disabled = true;
+  const name = [a.artist, a.title].filter(Boolean).join(' - ') || 'Copertina';
+  const { Filesystem, CapacitorHttp, ImageSaver } = Plugins;
+  try {
+    if (!ImageSaver) {
+      // Nel browser: il file si scarica (se il sito lo permette), altrimenti l'immagine si apre in una scheda
+      try {
+        const blob = await (await fetch(src)).blob();
+        const url = URL.createObjectURL(blob);
+        const link = Object.assign(document.createElement('a'), { href: url, download: `${name}.jpg` });
+        document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      } catch { window.open(src, '_blank', 'noopener'); }
+      return;
+    }
+    let data, mime;
+    if (coverBase && src.startsWith(coverBase + '/') && a.coverFile) {
+      // La copia salvata sul telefono
+      data = (await Filesystem.readFile({ path: `${COVER_DIR}/${a.coverFile}`, directory: 'DATA' })).data;
+      mime = /\.png$/i.test(a.coverFile) ? 'image/png' : /\.webp$/i.test(a.coverFile) ? 'image/webp' : 'image/jpeg';
+    } else {
+      const r = await withTimeout(CapacitorHttp.get({ url: src, responseType: 'blob', connectTimeout: 10000, readTimeout: 20000 }), 30000);
+      mime = String(headerOf(r.headers, 'content-type')).split(';')[0].trim();
+      if (r.status !== 200 || !/^image\//i.test(mime) || typeof r.data !== 'string' || !r.data) throw new Error(`HTTP ${r.status}`);
+      data = r.data;
+    }
+    if (typeof data !== 'string' || !data) throw new Error('vuota');
+    // Fino ad Android 9 scrivere in Immagini richiede il permesso della memoria
+    try {
+      const perm = await Filesystem.checkPermissions();
+      if (perm.publicStorage !== 'granted' && (await Filesystem.requestPermissions()).publicStorage !== 'granted') {
+        toast('Senza il permesso della memoria non posso salvare la copertina');
+        return;
+      }
+    } catch {}
+    const { path } = await ImageSaver.save({ data, name, mime });
+    toast(`Copertina salvata in ${String(path || 'Pictures/Ascolti').replace(/^Pictures\//, 'Immagini/').replace(/\/[^/]*$/, '')}`);
+  } catch {
+    toast('Non riesco a scaricare la copertina');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 /* ---------- Brani nella scheda dell'album ---------- */
@@ -2557,6 +2788,8 @@ document.addEventListener('click', (e) => {
     case 'font': settings.fontScale = +el.dataset.key; saveSettings(); applyFontScale(); break;
     case 'toggle': e.stopPropagation(); toggleListened(id, el.closest('.row')); break;
     case 'detail': openDetail(id); break;
+    case 'lightbox': openLightbox(id, el.querySelector('img')); break;
+    case 'lb-save': saveLightboxCover(); break;
     case 'sheet-toggle': closeLayer(); toggleListened(id); break;
     case 'delete': closeLayer(); deleteOne(id); break;
     case 'fav': toggleFav(id, el); break;

@@ -266,6 +266,13 @@
   <div id="sheet-backdrop" class="backdrop" data-act="close" hidden></div>
   <section id="sheet" class="sheet" hidden></section>
 
+  <!-- Copertina a tutto schermo (dalla scheda): doppio tocco o due dita per ingrandire -->
+  <section id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Copertina" hidden>
+    <img id="lb-img" alt="" draggable="false">
+    <button type="button" class="lb-btn lb-close" data-act="close" aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    <button type="button" class="lb-save" data-act="lb-save"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg><span>Scarica</span></button>
+  </section>
+
   <!-- Ghiera della durata di un brano (dal modulo) -->
   <div id="dial-backdrop" class="backdrop dial-backdrop" data-act="dial-cancel" hidden></div>
   <section id="dial" class="sheet dial-sheet" role="dialog" aria-modal="true" aria-labelledby="dial-title" hidden>

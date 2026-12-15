@@ -369,6 +369,32 @@ body::after {
 }
 .sheet .head { display: flex; gap: 18px; align-items: flex-end; margin-bottom: 22px; }
 .sheet .cover { width: 112px; height: 112px; font-size: calc(40px * var(--fs)); border-radius: 4px; }
+.sheet .head .cover.zoomable { cursor: zoom-in; transition: transform .15s; }
+.sheet .head .cover.zoomable:active { transform: scale(.96); }
+
+/* Copertina a tutto schermo: sopra la scheda e la ghiera, sotto gli avvisi */
+.lightbox {
+  position: fixed; inset: 0; z-index: 26; background: #000; overflow: hidden;
+  touch-action: none; user-select: none; -webkit-user-select: none; animation: fade .2s;
+}
+.lightbox img {
+  position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; will-change: transform;
+  -webkit-user-drag: none; -webkit-touch-callout: none;
+}
+.lightbox img.anim { transition: transform .26s cubic-bezier(.2,.8,.3,1); }
+.lightbox .lb-btn, .lightbox .lb-save { position: absolute; color: #fff; background: rgba(38,38,38,.72); transition: opacity .2s; }
+.lightbox .lb-btn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+.lightbox .lb-close { top: calc(var(--st) + 12px); right: 14px; }
+.lightbox .lb-save {
+  bottom: calc(var(--sb) + 22px); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 11px 20px 11px 16px; border-radius: 999px;
+  font-weight: 500; font-size: calc(14px * var(--fs));
+}
+.lightbox .lb-save svg { width: 20px; height: 20px; }
+.lightbox .lb-btn:active, .lightbox .lb-save:active { background: rgba(255,255,255,.2); }
+.lightbox .lb-save:disabled { opacity: .5; }
+/* Ingrandendo i pulsanti si fanno da parte: si vede tutta l'immagine */
+.lightbox.zoomed .lb-btn, .lightbox.zoomed .lb-save { opacity: 0; pointer-events: none; }
 .sheet h2 { margin: 0; font: 500 calc(23px * var(--fs))/1.2 var(--serif); }
 .sheet .by { margin-top: 4px; color: var(--muted); font-size: calc(13.5px * var(--fs)); }
 .sheet .actions { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
