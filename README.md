@@ -9,7 +9,7 @@ Per ogni album l'app tiene solo **copertina, titolo, artista e anno**. Dove asco
 - [Cosa fa](#cosa-fa)
   - [Aggiungere un album](#aggiungere-un-album): [Cerca](#cerca) · [Dal link copiato](#dal-link-copiato) · [Da altre app](#da-altre-app) · [A mano](#a-mano)
   - [La lista](#la-lista): [Da ascoltare e Ascoltati](#da-ascoltare-e-ascoltati) · [Annulla](#annulla) · [Gesti](#gesti) · [Filtra e ordina](#filtra-e-ordina) · [Cosa ascolto adesso?](#cosa-ascolto-adesso) · [Preferiti](#preferiti) · [Più album insieme](#più-album-insieme) · [Lista o schede](#lista-o-schede)
-  - [La scheda dell'album](#la-scheda-dellalbum): [Brani](#brani) · [Nota](#nota) · [Copia e Cerca su …](#copia-e-cerca-su-) · [Modifica](#modifica)
+  - [La scheda dell'album](#la-scheda-dellalbum): [Copertina a tutto schermo](#copertina-a-tutto-schermo) · [Brani](#brani) · [Nota](#nota) · [Copia e Cerca su …](#copia-e-cerca-su-) · [Modifica](#modifica)
   - [Statistiche](#statistiche)
   - [Impostazioni](#impostazioni): [Tema e testo](#tema-e-testo) · [App di musica](#app-di-musica)
 - [Installazione](#installazione)
@@ -125,6 +125,12 @@ Da *Impostazioni → Vista a schede* le copertine si vedono in griglia, 2 o 3 pe
 Tocca un album per aprirne la scheda: da qui lo segni come ascoltato (o lo rimetti tra quelli da ascoltare), lo copi, lo cerchi, lo modifichi o lo elimini (con *Annulla*).
 
 Questo e gli altri pannelli che arrivano dal basso (modifica, ghiera, menu, anteprime) si chiudono anche **trascinandoli verso il basso**: oltre un quarto della loro altezza, o con un colpo veloce, si chiudono tutti quelli aperti e torni alla lista (o alla schermata da cui eri partito, come le statistiche), senza salvare. I menu di scelta (genere, ordinamento, app di musica) e la ghiera invece chiudono solo sé stessi e ti riportano dove li avevi aperti. Il gesto parte quando il pannello è in cima, da qualsiasi punto (anche da un campo di testo), tranne il cerchio della ghiera.
+
+#### Copertina a tutto schermo
+
+Tocca la copertina nella scheda per vederla a tutto schermo. Si apre subito con quella della scheda e, se il sito la offre più grande (iTunes, Deezer, Cover Art Archive), poco dopo la sostituisce la versione ad alta risoluzione. Un **doppio tocco** la ingrandisce nel punto toccato e un altro la riporta intera; con **due dita** si ingrandisce fino a cinque volte e con un dito ci si sposta. Mentre è ingrandita i pulsanti si fanno da parte. Si chiude con la **✕**, con *Indietro* o, quando non è ingrandita, trascinandola su o giù o toccando fuori dall'immagine.
+
+**Scarica** salva la copertina (la più grande che si è caricata, o quella salvata sul telefono se sei offline) nella **Galleria**, in *Immagini/Ascolti*, con il nome *Artista - Titolo*.
 
 #### Brani
 
@@ -275,16 +281,17 @@ App [Capacitor 8](https://capacitorjs.com) con HTML, CSS e JS senza framework e 
 - `www/`: l'app (`index.html`, `style.css`, `app.js`, caratteri in `fonts/`). `lib.js` contiene le funzioni pure (ricerca, lettura dei link, versioni) e viene caricato prima di `app.js`, che le usa come globali; in Node le esporta per i test. Per vedere l'app basta aprire `index.html` nel browser; lì i dati finiscono in `localStorage` e i plugin nativi mancano: niente aggiornamenti né Condividi, il backup si scarica e le copertine non vengono salvate.
 - `test/`: test di `lib.js` (vedi [Test](#test)).
 - `www/novita.js`: le novità di ogni versione, in markdown semplice. L'app le mostra al primo avvio dopo l'aggiornamento; `release.sh` le pubblica come testo della release, da cui l'avviso "Nuova versione disponibile" le legge (pulsante *Novità*).
-- `android/`: il progetto Android generato da Capacitor, con due plugin dell'app (non da npm), registrati in `MainActivity.java`:
+- `android/`: il progetto Android generato da Capacitor, con tre plugin dell'app (non da npm), registrati in `MainActivity.java`:
   - [`ApkUpdaterPlugin.java`](android/app/src/main/java/it/dariotronic/ascolti/ApkUpdaterPlugin.java): scarica e installa gli aggiornamenti (vedi sotto).
   - [`ShareReceiverPlugin.java`](android/app/src/main/java/it/dariotronic/ascolti/ShareReceiverPlugin.java): riceve il testo condiviso da altre app (*Condividi → Ascolti*, intent `SEND` `text/plain`). Lo passa al JavaScript con `consume()` all'avvio e con l'evento `shared` ad app aperta.
+  - [`ImageSaverPlugin.java`](android/app/src/main/java/it/dariotronic/ascolti/ImageSaverPlugin.java): `save({ data, name, mime })` salva un'immagine in base64 in `Pictures/Ascolti` (lo *Scarica* della copertina a tutto schermo). Da Android 10 passa da `MediaStore`, senza permessi; prima scrive il file e lo fa vedere alla Galleria con `MediaScannerConnection`.
   - `build.gradle` ricava `versionName`/`versionCode` da `package.json` (1.2.3 → 10203).
 - `.github/workflows/release.yml`: compila, firma e pubblica le release.
 - `build.sh` / `release.sh`: compilazione locale e avvio del workflow di release.
 
 Plugin di Capacitor usati: `App`, `Preferences` (dati e impostazioni), `Filesystem` e `Share` (backup, copertine salvate), `Clipboard` (copia e link copiato). Il `fetch` passa da `CapacitorHttp`, che evita i limiti CORS. Ogni richiesta di rete ha un tempo massimo (10 secondi, 12 per le pagine dei link): una fonte che non risponde non blocca la ricerca.
 
-Permessi Android: `INTERNET`, `REQUEST_INSTALL_PACKAGES` (aggiornamenti) e, solo fino ad Android 10, lettura e scrittura della memoria per il backup in Documenti. Il FileProvider espone solo `cache/updates` e `cache/backup`.
+Permessi Android: `INTERNET`, `REQUEST_INSTALL_PACKAGES` (aggiornamenti) e, solo fino ad Android 10, lettura e scrittura della memoria per il backup in Documenti e le copertine in Immagini. Il FileProvider espone solo `cache/updates` e `cache/backup`.
 
 ## Dati
 
@@ -334,6 +341,8 @@ Usata da *Aggiungi dal link copiato* e da *Condividi → Ascolti*. L'app scarica
 ## Copertine salvate
 
 In background l'app scarica una alla volta le copertine degli album in lista (`CapacitorHttp`, `responseType: 'blob'`) e le salva in `files/covers/` (`Directory.Data`), con un nome ricavato dal link. Nella pagina l'immagine punta al file tramite `Capacitor.convertFileSrc`, con il link in rete e la copertina di riserva come alternative (`data-alts`) se il file non si carica. All'avvio i file che nessun album usa più vengono cancellati, e gli album il cui file manca (per esempio dopo un ripristino) lo riscaricano. Un link che non si scarica non viene riprovato fino al prossimo avvio.
+
+La copertina a tutto schermo prova prima la versione grande dello stesso link (`hiResCover`: `1400x1400bb` per iTunes, `1000x1000` per Deezer, `front-1200` per Cover Art Archive), caricandola a parte: se arriva ed è più grande prende il posto di quella mostrata, altrimenti resta quella della scheda.
 
 ## Test
 

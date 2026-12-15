@@ -3,6 +3,15 @@
 // Le usa l'app (pannello "Novità" al primo avvio dopo un aggiornamento) e release.sh, che le pubblica come
 // testo della release su GitHub: da lì le legge l'avviso "Nuova versione disponibile" delle versioni successive.
 const NOVITA = {
+  '2.2.0': `
+Le copertine si guardano da vicino, e si possono salvare sul telefono.
+
+## La scheda dell'album
+- Tocca la **copertina** per vederla a **tutto schermo**, nella versione più grande che si trova.
+- **Doppio tocco** per ingrandirla (e un altro per tornare all'immagine intera), oppure **due dita** per lo zoom; con un dito ti sposti.
+- Si chiude con la **✕**, con *Indietro*, **trascinandola** su o giù o toccando fuori.
+- **Scarica** la salva nella **Galleria**, in *Immagini/Ascolti*, con il nome *Artista - Titolo*.
+`.trim(),
   '2.1.0': `
 Una ricerca molto più brava, soprattutto con gli artisti stranieri, e l'elenco della tua lista da portare dove vuoi.
 
